@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#18221e">
+<title>庭院与客厅 · 360° 全景</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#18221e;color:white;font:15px system-ui,"Microsoft YaHei",sans-serif;user-select:none;-webkit-user-select:none}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab}
+canvas:active{cursor:grabbing}
+nav,aside,output{position:fixed;left:50%;transform:translateX(-50%);white-space:nowrap;display:flex;align-items:center;gap:3px;background:rgba(20,27,25,.85);border:1px solid #ffffff30;box-shadow:0 5px 18px #0002;backdrop-filter:blur(12px);border-radius:40px;padding:5px}
+nav{top:calc(env(safe-area-inset-top) + 18px)}
+aside{bottom:calc(env(safe-area-inset-bottom) + 18px);padding:4px 5px 4px 17px;font-size:13px;gap:12px}
+button{border:0;cursor:pointer;border-radius:35px;color:inherit;background:none;font:inherit;min-height:40px;padding:0 16px;touch-action:manipulation}
+button[aria-pressed=true]{background:#f6f3e8;color:#202e29;font-weight:600}
+aside button{min-height:36px;background:#ffffff21}
+output{top:47%;padding:12px 22px}
+[hidden]{display:none}
+@media(max-width:365px){button{padding:0 11px;font-size:14px}}
+@media(max-height:450px){nav{top:6px}aside{bottom:6px}button{min-height:32px}}
+</style>
+</head>
+<body>
+<canvas aria-label="360 度全景，按方向键或拖动画面转动" tabindex="0"></canvas>
+<nav aria-label="选择场景"></nav>
+<aside><span>拖动环视 · 双指缩放</span><button id="reset">复位</button></aside>
+<output>正在加载全景…</output>
+<script>
+const scenes = [
+ ['day','庭院日景','day.png'],
+ ['night','庭院夜景','night.png'],
+ ['home','客厅日景','home.png']
+];
+const canvas=document.querySelector('canvas'), ctx=canvas.getContext('2d',{alpha:false});
+const statusBar=document.querySelector('output'), nav=document.querySelector('nav');
+if(!navigator.maxTouchPoints)document.querySelector('aside span').textContent='拖动环视 · 滚轮缩放';
+let pixels, sw, sh, yaw=0, pitch=0, fov=68, frame, selection;
+const pointers=new Map();
+const clamp=(n,lo,hi)=>Math.max(lo,Math.min(hi,n));
+function reset(){
+ yaw=0;pitch=-.065;fov=innerWidth<innerHeight?80:66;
+ draw();
+}
+function draw(){
+ cancelAnimationFrame(frame);
+ frame=requestAnimationFrame(project);
+}
+function project(){
+ if(!pixels)return;
+ const scale=Math.min(devicePixelRatio||1,(pointers.size?660:1580)/Math.max(innerWidth,innerHeight));
+ const w=Math.round(innerWidth*scale),h=Math.round(innerHeight*scale);
+ if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h}
+ const output=ctx.createImageData(w,h), data=output.data;
+ const focus=h*.5/Math.tan(fov*Math.PI/360),cs=Math.cos(pitch),sn=Math.sin(pitch);
+ for(let y=0;y<h;y++){
+  const v=h/2-y-.5,z=cs*focus-sn*v,up=sn*focus+cs*v;
+  for(let x=0;x<w;x++){
+   const side=x+.5-w*.5;
+   const sx=((yaw+Math.atan2(side,z))*sw/(2*Math.PI)+sw*3.5-.5)%sw;
+   const sy=clamp((.5-Math.atan2(up,Math.hypot(side,z))/Math.PI)*sh-.5,0,sh-1);
+   const col=sx|0,row=sy|0,i=(row*sw+col)*4,j=col===sw-1?i-(sw-1)*4:i+4;
+   const down=row===sh-1?0:sw*4,dx=sx-col,dy=sy-row,q=(y*w+x)*4;
+   for(let c=0;c<3;c++){
+    const top=pixels[i+c]*(1-dx)+pixels[j+c]*dx;
+    const bottom=pixels[i+down+c]*(1-dx)+pixels[j+down+c]*dx;
+    data[q+c]=top*(1-dy)+bottom*dy;
+   }
+   data[q+3]=255;
+  }
+ }
+ ctx.putImageData(output,0,0);
+}
+function load(){
+ const scene=scenes.find(s=>s[0]===location.hash.slice(1))||scenes[0];
+ const [id,name,file]=scene;
+ selection=id;document.title=name+' · 360° 全景';
+ [...nav.children].forEach((b,n)=>b.setAttribute('aria-pressed',scenes[n][0]===id));
+ statusBar.hidden=false;statusBar.textContent='正在加载'+name+'…';
+ const im=new Image();
+ im.onload=()=>{
+  if(selection!==id)return;
+  const temp=document.createElement('canvas'),c=temp.getContext('2d');
+  sw=temp.width=im.width;sh=temp.height=im.height;c.drawImage(im,0,0);
+  pixels=c.getImageData(0,0,sw,sh).data;
+  reset();statusBar.hidden=true;
+ };
+ im.onerror=()=>{if(selection===id)statusBar.textContent='加载失败，请刷新页面重试'};
+ im.src=file;
+}
+for(const [id,title] of scenes){
+ const button=document.createElement('button');
+ button.textContent=title;
+ button.onclick=()=>location.hash===('#'+id)?reset():location.hash=id;
+ nav.appendChild(button);
+}
+function zoom(factor){fov=clamp(fov*factor,31,106);draw()}
+function turn(dx,dy){
+ yaw=(yaw+dx)%(Math.PI*2);pitch=clamp(pitch+dy,-Math.PI/2,Math.PI/2);draw();
+}
+function distance(){
+ const [a,b]=[...pointers.values()];
+ return Math.max(1,Math.hypot(a.x-b.x,a.y-b.y));
+}
+canvas.onpointerdown=e=>{canvas.setPointerCapture(e.pointerId);pointers.set(e.pointerId,e)};
+canvas.onpointermove=e=>{
+ const previous=pointers.get(e.pointerId);
+ if(!previous)return;
+ const old=pointers.size===2?distance():0;
+ pointers.set(e.pointerId,e);
+ if(old){zoom(old/distance());return}
+ const r=fov*Math.PI/(180*innerHeight);
+ turn((previous.x-e.x)*r,(e.y-previous.y)*r);
+};
+canvas.onlostpointercapture=canvas.onpointercancel=canvas.onpointerup=e=>{pointers.delete(e.pointerId);draw()};
+canvas.onwheel=e=>{e.preventDefault();zoom(Math.exp(e.deltaY*.0009))};
+canvas.ondblclick=reset;document.getElementById('reset').onclick=reset;
+window.onkeydown=e=>{
+ const move={ArrowUp:[0,.15],ArrowDown:[0,-.15],ArrowLeft:[-.15,0],ArrowRight:[.15,0]}[e.key];
+ if(move)turn(...move);
+};
+window.onresize=draw;window.onhashchange=load;load();
+</script>
+</body></html>
