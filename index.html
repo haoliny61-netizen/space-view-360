@@ -79,6 +79,7 @@ function load(){
  [...nav.children].forEach((b,n)=>b.setAttribute('aria-pressed',scenes[n][0]===id));
  statusBar.hidden=false;statusBar.textContent='正在加载'+name+'…';
  const im=new Image();
+ if(location.hostname.endsWith(".githack.com")) im.crossOrigin="anonymous";
  im.onload=()=>{
   if(selection!==id)return;
   const temp=document.createElement('canvas'),c=temp.getContext('2d');
